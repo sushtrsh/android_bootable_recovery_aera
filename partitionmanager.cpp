@@ -470,6 +470,10 @@ void inline Process_ResetProps(TWPartition *ven, TWPartition *odm) {
 #endif
 }
 
+static bool Keep_Vendor_Mounted() {
+	return android::base::GetBoolProperty("ro.twrp.keep_vendor_mounted", false);
+}
+
 static inline std::string KM_Ver_From_Manifest(std::string ver) {
 	TWFunc::Get_Service_From_Manifest("/vendor", "android.hardware.keymaster", ver);
 	#ifdef OF_NO_KEYMASTER_VER_4X
@@ -493,7 +497,7 @@ void inline Process_Keymaster_Version(TWPartition *ven, bool Display_Error) {
 		*/
 	if (version.empty()) {
 		// unmount partition(s)
-		if (ven) ven->UnMount(Display_Error);
+		if (ven && !Keep_Vendor_Mounted()) ven->UnMount(Display_Error);
 
 		// Use keymaster_ver prop set from device tree (if exists)
 		version = android::base::GetProperty(TW_KEYMASTER_VERSION_PROP, version);
@@ -504,10 +508,10 @@ void inline Process_Keymaster_Version(TWPartition *ven, bool Display_Error) {
 			LOGINFO("Keymaster_Ver::Unable to find vendor manifest on the device. Setting to default value.\n");
 		}
 	} else {
-		if (ven) ven->UnMount(Display_Error);
+		if (ven && !Keep_Vendor_Mounted()) ven->UnMount(Display_Error);
 	}
 #else
-	if (ven) ven->UnMount(Display_Error);
+	if (ven && !Keep_Vendor_Mounted()) ven->UnMount(Display_Error);
 
 	version = android::base::GetProperty(TW_KEYMASTER_VERSION_PROP, version);
 	if (version.empty()) {
@@ -766,7 +770,7 @@ clear:
 	if (odm) odm->UnMount(Display_Error);
 	if (recovery_mode)
 		Process_Keymaster_Version(ven, false);
-	if (ven) ven->UnMount(Display_Error);
+	if (!Keep_Vendor_Mounted() && ven) ven->UnMount(Display_Error);
 	return true;
 }
 
@@ -822,7 +826,7 @@ void TWPartitionManager::Setup_Fstab_Partitions(bool Display_Error) {
 			}
 		}
 	#ifndef USE_VENDOR_LIBS
-		if (ven)
+		if (ven && !Keep_Vendor_Mounted())
 			ven->UnMount(Display_Error);
 		if (sys)
 			sys->UnMount(Display_Error);
@@ -2432,8 +2436,24 @@ static void Update_Encryption_Props_Before_Format() {
 		Process_ResetProps(ven, odm);
 
 		if (odm) odm->UnMount(Display_Error);
-		if (ven) ven->UnMount(Display_Error);
+		if (ven && !Keep_Vendor_Mounted()) ven->UnMount(Display_Error);
 	}
+}
+
+static void Release_Vendor_For_Format() {
+	if (!Keep_Vendor_Mounted()) return;
+
+	LOGINFO("Releasing /vendor before Format Data.\n");
+	android::base::SetProperty("twrp.prep_format.done", "0");
+	android::base::SetProperty("twrp.prep_format", "0");
+	if (!android::base::SetProperty("twrp.prep_format", "1")) {
+		LOGERR("Unable to set twrp.prep_format.\n");
+		return;
+	}
+	for (int i = 0; i < 100 && !android::base::GetBoolProperty("twrp.prep_format.done", false); i++)
+		usleep(100000);
+	if (!android::base::GetBoolProperty("twrp.prep_format.done", false))
+		LOGERR("Timed out waiting for init to release /vendor.\n");
 }
 
 int TWPartitionManager::Format_Data(void) {
@@ -2451,6 +2471,7 @@ int TWPartitionManager::Format_Data(void) {
 		#ifdef OF_REFRESH_ENCRYPTION_PROPS_BEFORE_FORMAT
 		Update_Encryption_Props_Before_Format(); // call here, because it must run before Unmap_Super_Devices is executed
 		#endif
+		Release_Vendor_For_Format();
 		if (android::base::GetBoolProperty("ro.virtual_ab.enabled", false)) {
 #ifndef TW_EXCLUDE_APEX
 			twrpApex apex;
@@ -3108,7 +3129,9 @@ void TWPartitionManager::UnMount_Main_Partitions(void) {
 
 	TWPartition *Partition = Find_Partition_By_Path ("/vendor");
 
-	if (Partition != NULL) UnMount_By_Path("/vendor", false);
+	if (!Keep_Vendor_Mounted()) {
+		if (Partition != NULL) UnMount_By_Path("/vendor", false);
+	}
 	UnMount_By_Path (Get_Android_Root_Path(), true);
 	Partition = Find_Partition_By_Path ("/product");
 	if (Partition != NULL) UnMount_By_Path("/product", false);
