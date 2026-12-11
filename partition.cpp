@@ -2270,6 +2270,7 @@ bool TWPartition::Decrypt(string Password) {
 bool TWPartition::Wipe_Encryption() {
 	bool Save_Data_Media = Has_Data_Media;
 	bool ret = false;
+	bool wiped = false;
 	std::string the_wipe_fs;
 
 	if (TWFunc::Block_Operations_Until_Reboot())
@@ -2314,14 +2315,16 @@ bool TWPartition::Wipe_Encryption() {
 	gui_print("DEBUG: Format_Target_File_System=%s\n", the_wipe_fs.c_str());
 #endif
 
-	int saved_rm_rf = 0;
-	DataManager::GetValue(TW_RM_RF_VAR, saved_rm_rf);
-	const bool saved_use_rm_rf = Use_Rm_Rf;
-	DataManager::SetValue(TW_RM_RF_VAR, 0);
-	Use_Rm_Rf = false;
-	const bool wiped = Wipe(the_wipe_fs);
-	DataManager::SetValue(TW_RM_RF_VAR, saved_rm_rf);
-	Use_Rm_Rf = saved_use_rm_rf;
+	{
+		int saved_rm_rf = 0;
+		DataManager::GetValue(TW_RM_RF_VAR, saved_rm_rf);
+		const bool saved_use_rm_rf = Use_Rm_Rf;
+		DataManager::SetValue(TW_RM_RF_VAR, 0);
+		Use_Rm_Rf = false;
+		wiped = Wipe(the_wipe_fs);
+		DataManager::SetValue(TW_RM_RF_VAR, saved_rm_rf);
+		Use_Rm_Rf = saved_use_rm_rf;
+	}
 	if (wiped) {
 		Has_Data_Media = Save_Data_Media;
 		DataManager::SetValue(TW_IS_ENCRYPTED, 0);
