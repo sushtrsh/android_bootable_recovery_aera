@@ -2440,22 +2440,6 @@ static void Update_Encryption_Props_Before_Format() {
 	}
 }
 
-static void Release_Vendor_For_Format() {
-	if (!Keep_Vendor_Mounted()) return;
-
-	LOGINFO("Releasing /vendor before Format Data.\n");
-	android::base::SetProperty("twrp.prep_format.done", "0");
-	android::base::SetProperty("twrp.prep_format", "0");
-	if (!android::base::SetProperty("twrp.prep_format", "1")) {
-		LOGERR("Unable to set twrp.prep_format.\n");
-		return;
-	}
-	for (int i = 0; i < 100 && !android::base::GetBoolProperty("twrp.prep_format.done", false); i++)
-		usleep(100000);
-	if (!android::base::GetBoolProperty("twrp.prep_format.done", false))
-		LOGERR("Timed out waiting for init to release /vendor.\n");
-}
-
 int TWPartitionManager::Format_Data(void) {
   aera::mobile::StorageLease mobile_lease;
   if (!mobile_lease) return false;
@@ -2471,7 +2455,6 @@ int TWPartitionManager::Format_Data(void) {
 		#ifdef OF_REFRESH_ENCRYPTION_PROPS_BEFORE_FORMAT
 		Update_Encryption_Props_Before_Format(); // call here, because it must run before Unmap_Super_Devices is executed
 		#endif
-		Release_Vendor_For_Format();
 		if (android::base::GetBoolProperty("ro.virtual_ab.enabled", false)) {
 #ifndef TW_EXCLUDE_APEX
 			twrpApex apex;
